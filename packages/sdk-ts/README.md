@@ -1,22 +1,23 @@
 # @artanis-ai/gravel
 
-> **Deprecated.** Gravel is no longer maintained. 0.10.5 is the final release.
-> If you still run an earlier version (0.10.4 included), upgrade to 0.10.5. Before it,
+> **Deprecated.** Gravel is no longer maintained. 0.10.6 is the final release.
+> If you still run an earlier version, upgrade to 0.10.6. Before 0.10.5,
 > anyone who could reach the dashboard could become admin without the password by
 > sending a `localhost` host header. 0.10.4 also fixed the GitHub install callback
-> writing to the host app's env file.
+> writing to the host app's env file, and 0.10.6 tightens the login attempt limit and
+> the GitHub install flow.
 >
 > **Changed in 0.10.5:** opening the dashboard on `localhost` now asks for a login too.
 > To skip it on a dev machine only, set `localhostIsAdmin: true` (TypeScript) or
 > `localhost_is_admin=True` (Python).
 >
 > The login attempt limit counts by the last `X-Forwarded-For` address, the one your
-> proxy adds. With no proxy in front of the app, a client can forge that header and
-> avoid the limit, so use a long random password.
+> proxy adds. With no proxy in front of the app, or one that doesn't set that header, a
+> client can forge it and avoid the limit, so use a long random password.
 
 The TypeScript SDK for [Gravel](https://gravel.artanis.ai).
 
-**Status:** deprecated, final release 0.10.5 on npm.
+**Status:** deprecated, final release 0.10.6 on npm.
 
 ```bash
 npx @artanis-ai/gravel init

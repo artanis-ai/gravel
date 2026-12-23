@@ -86,7 +86,7 @@ func gravelPackageName(lang stack.Language) string {
 // PyPI version get a broken install with no useful error.
 //
 // Update in lockstep with python/gravel/pyproject.toml `version`.
-const minSDKVersion = "0.10.5"
+const minSDKVersion = "0.10.6"
 
 // gravelInstallSpec returns the dependency spec we hand to the
 // package manager. For Python we pin `>=minSDKVersion` so `uv add`
