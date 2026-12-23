@@ -59,8 +59,9 @@ function gravelDevHandler(): Plugin {
       const config: import('@artanis-ai/gravel').GravelConfig = {
         mountPath: MOUNT_PATH,
         auth: { defaultPassword: DEV_PASSWORD },
-        // localhostIsAdmin defaults to true, so the dev who's running
-        // Vite locally lands as admin without typing the password.
+        // The dev who's running Vite locally lands as admin without
+        // typing the password.
+        localhostIsAdmin: true,
       }
       if (process.env.GRAVEL_DEV_DATABASE_URL) {
         config.database = { url: process.env.GRAVEL_DEV_DATABASE_URL }

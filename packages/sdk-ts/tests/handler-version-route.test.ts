@@ -55,7 +55,7 @@ function buildHandler() {
     config: {
       mountPath: '/admin/ai',
       auth: { defaultPassword: 'irrelevant-for-this-test' },
-      // Default `localhostIsAdmin: true` — loopback host = admin.
+      localhostIsAdmin: true, // loopback host = admin
     },
   })
 }

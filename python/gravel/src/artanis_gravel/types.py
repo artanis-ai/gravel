@@ -65,6 +65,9 @@ class GravelConfig:
     evals: GravelEvalsConfig = field(default_factory=lambda: {})
     scrub_input: Callable[[Any], Any] | None = None
     scrub_output: Callable[[Any], Any] | None = None
+    # When True, a localhost Host header skips the login as admin. The
+    # header is client-controlled: dev servers only, never production.
+    localhost_is_admin: bool = False
 
 
 # ---------- Defaults ----------
@@ -96,6 +99,7 @@ class ResolvedGravelConfig:
     run_pipeline: RunPipelineFn | None = None
     scrub_input: Callable[[Any], Any] | None = None
     scrub_output: Callable[[Any], Any] | None = None
+    localhost_is_admin: bool = False
 
 
 def resolve_config(config: GravelConfig) -> ResolvedGravelConfig:
@@ -146,4 +150,5 @@ def resolve_config(config: GravelConfig) -> ResolvedGravelConfig:
         run_pipeline=config.run_pipeline,
         scrub_input=config.scrub_input,
         scrub_output=config.scrub_output,
+        localhost_is_admin=config.localhost_is_admin is True,
     )

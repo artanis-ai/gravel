@@ -76,6 +76,54 @@ def _mk_app(tmp_path: Path | None = None) -> tuple[TestClient, str]:
 # --- /api/auth/login ----------------------------------------------------
 
 
+SPOOFED_LOCALHOST = [
+    {"host": "app.example.com", "x-forwarded-host": "localhost"},
+    {"host": "localhost:8000"},
+    {"host": "127.0.0.1"},
+]
+
+
+@pytest.mark.parametrize("headers", SPOOFED_LOCALHOST)
+@pytest.mark.parametrize("path", ["auth/me", "samples", "prompts", "github/status"])
+def test_localhost_headers_need_a_login_by_default(headers, path):
+    client, _ = _mk_app()
+    client.cookies.clear()
+    res = client.get(f"/admin/ai/api/{path}", headers=headers)
+    assert res.status_code == 401, res.text
+
+
+@pytest.mark.parametrize("headers", SPOOFED_LOCALHOST)
+def test_localhost_headers_cannot_reach_install_callback(monkeypatch, tmp_path, headers):
+    monkeypatch.chdir(tmp_path)
+    client, _ = _mk_app()
+    client.cookies.clear()
+    res = client.get(
+        "/admin/ai/api/github/install/callback",
+        params={"installation_id": "1", "install_secret": "s", "repo_owner": "o", "repo_name": "n"},
+        headers=headers,
+        follow_redirects=False,
+    )
+    assert res.status_code == 401, res.text
+    assert not (tmp_path / ".env.local").exists()
+
+
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [({"host": "localhost:8000"}, 200), (SPOOFED_LOCALHOST[0], 401), ({"host": "app.example.com"}, 401)],
+)
+def test_localhost_is_admin_opt_in(headers, status):
+    app = FastAPI()
+    cfg = GravelConfig(
+        database={"url": ""},
+        auth={"default_password": PASSWORD},
+        mount_path="/admin/ai",
+        localhost_is_admin=True,
+    )
+    app.include_router(create_gravel_router(cfg), prefix="/admin/ai")
+    res = TestClient(app).get("/admin/ai/api/auth/me", headers=headers)
+    assert res.status_code == status, res.text
+
+
 def test_login_json_succeeds_returns_session_cookie():
     """Happy path: POST JSON with the right password gets 200 + cookie."""
     client, cookie = _mk_app()

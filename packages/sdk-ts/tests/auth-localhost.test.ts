@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { authenticate } from '../src/auth/index.js'
 import { isLocalhostRequest, browserFacingHostname } from '../src/auth/origin.js'
+import { resolveConfig } from '../src/types.js'
 import type { GravelRequest, ResolvedGravelConfig } from '../src/types.js'
 
 function mkReq(headers: Record<string, string>, cookies: Record<string, string> = {}): GravelRequest {
@@ -69,6 +70,12 @@ describe('isLocalhostRequest', () => {
     ).toBe(true)
   })
 
+  it('ignores a forwarded localhost when Host is public', () => {
+    expect(
+      isLocalhostRequest(mkReq({ host: 'app.example.com', 'x-forwarded-host': 'localhost' })),
+    ).toBe(false)
+  })
+
   it('returns null hostname when both headers missing', () => {
     expect(browserFacingHostname(mkReq({}))).toBe(null)
   })
@@ -92,6 +99,16 @@ describe('authenticate · localhost shortcut', () => {
       kind: 'authed',
       user: { role: 'user' },
     })
+  })
+
+  it.each([
+    [{ host: 'app.example.com', 'x-forwarded-host': 'localhost' }],
+    [{ host: 'localhost:3000' }],
+    [{ host: '127.0.0.1' }],
+  ])('is off by default: %o needs a login', async (headers) => {
+    const config = resolveConfig({ auth: { defaultPassword: 'pw-very-long-and-test-only' } })
+    const out = await authenticate(config, mkReq(headers))
+    expect(out).toEqual({ kind: 'unauthed-password', reason: 'no-session' })
   })
 
   it('does NOT short-circuit when localhostIsAdmin is false', async () => {

@@ -22,9 +22,8 @@ export async function authenticate(
   config: ResolvedGravelConfig,
   req: GravelRequest,
 ): Promise<AuthOutcome> {
-  // Localhost = admin shortcut. The browser-facing hostname (X-Forwarded-Host
-  // ?? Host) drives the decision so prod behind a proxy isn't fooled by the
-  // server's local interface. View-as cookie still demotes to user — devs
+  // Localhost = admin shortcut, off unless the config opts in: the headers it
+  // reads are client-controlled. View-as cookie still demotes to user — devs
   // need to be able to preview the user-role experience without changing
   // hosts.
   if (config.localhostIsAdmin && isLocalhostRequest(req)) {

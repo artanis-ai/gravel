@@ -1,8 +1,13 @@
 > [!WARNING]
-> **Deprecated.** Gravel is no longer maintained. 0.10.4 is the final release.
-> If you still run an earlier version, upgrade to 0.10.4: it fixes a security issue
-> where the dashboard's GitHub install callback could write to the host app's env file
-> (without a login in the Python package).
+> **Deprecated.** Gravel is no longer maintained. 0.10.5 is the final release.
+> If you still run an earlier version (0.10.4 included), upgrade to 0.10.5. Before it,
+> anyone who could reach the dashboard could become admin without the password by
+> sending a `localhost` host header. 0.10.4 also fixed the GitHub install callback
+> writing to the host app's env file.
+>
+> **Changed in 0.10.5:** opening the dashboard on `localhost` now asks for a login too.
+> To skip it on a dev machine only, set `localhostIsAdmin: true` (TypeScript) or
+> `localhost_is_admin=True` (Python).
 
 <p align="center">
   <a href="https://artanis.ai/gravel">
