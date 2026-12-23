@@ -56,15 +56,34 @@ export function viewAsCookieClearValue(requestUrl: string): string {
   return buildCookie(VIEW_AS_COOKIE, '', requestUrl, 0)
 }
 
+// Ties a GitHub install callback to an install this browser started.
+// Lax, not Strict: the callback arrives as a cross-site redirect.
+export const INSTALL_STATE_COOKIE = 'gravel_install_state'
+const INSTALL_STATE_TTL_S = 30 * 60 // same as the control plane's state token
+
+export function installStateCookieValue(value: string, requestUrl: string): string {
+  return buildCookie(INSTALL_STATE_COOKIE, value, requestUrl, INSTALL_STATE_TTL_S)
+}
+
+export function installStateCookieClearValue(requestUrl: string): string {
+  return buildCookie(INSTALL_STATE_COOKIE, '', requestUrl, 0)
+}
+
 /**
- * Best-effort client IP from proxy headers. Used by the auth
- * rate-limiter — bucket key is per-IP so a bug here lets a single
- * attacker exhaust the global lockout pool.
+ * Best-effort client IP from proxy headers, used as the login
+ * rate-limiter's bucket key. Takes the LAST X-Forwarded-For hop: the
+ * nearest proxy appended that one, the earlier ones are whatever the
+ * client sent. With no proxy in front the whole header is the client's.
  */
 export function clientIp(req: GravelRequest): string {
   return (
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-    req.headers.get('x-real-ip') ??
+    req.headers
+      .get('x-forwarded-for')
+      ?.split(',')
+      .map((hop) => hop.trim())
+      .filter(Boolean)
+      .pop() ||
+    req.headers.get('x-real-ip') ||
     'unknown'
   )
 }

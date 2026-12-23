@@ -24,9 +24,11 @@ ASGI `http.response.*` events, or WSGI's `start_response` tuple).
 """
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import json
 import re
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -56,6 +58,9 @@ from .types import ResolvedGravelConfig
 from .version_check import get_version_info
 
 VIEW_AS_COOKIE = "gravel_view_as"
+# Ties a GitHub install callback to an install this browser started.
+INSTALL_STATE_COOKIE = "gravel_install_state"
+INSTALL_STATE_TTL_S = 30 * 60  # same as the control plane's state token
 
 
 # -------------------- I/O dataclasses --------------------
@@ -117,14 +122,15 @@ def _is_https(req: HandlerRequest) -> bool:
 
 
 def _client_ip(req: HandlerRequest) -> str:
-    """Best-effort source IP. Honors X-Forwarded-For (first hop) then
-    X-Real-IP; same precedence as the TS handler so rate-limiting agrees
-    across SDKs sitting behind the same proxy."""
-    xff = req.headers.get("x-forwarded-for", "")
-    if xff:
-        first = xff.split(",")[0].strip()
-        if first:
-            return first
+    """Best-effort source IP, the login rate-limiter's bucket key. Takes
+    the LAST X-Forwarded-For hop: the nearest proxy appended that one,
+    the earlier ones are whatever the client sent. With no proxy in
+    front the whole header is the client's. Falls back to X-Real-IP;
+    same precedence as the TS handler."""
+    hops = [h.strip() for h in req.headers.get("x-forwarded-for", "").split(",")]
+    hops = [h for h in hops if h]
+    if hops:
+        return hops[-1]
     return req.headers.get("x-real-ip") or "unknown"
 
 
@@ -152,6 +158,14 @@ def _view_as_cookie_value(value: str, *, https: bool) -> str:
 
 def _view_as_cookie_clear(*, https: bool) -> str:
     parts = [f"{VIEW_AS_COOKIE}=", "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0"]
+    if https:
+        parts.append("Secure")
+    return "; ".join(parts)
+
+
+def _install_state_cookie(value: str, *, https: bool, max_age: int) -> str:
+    # Lax, not Strict: the callback arrives as a cross-site redirect.
+    parts = [f"{INSTALL_STATE_COOKIE}={value}", "Path=/", "HttpOnly", "SameSite=Lax", f"Max-Age={max_age}"]
     if https:
         parts.append("Secure")
     return "; ".join(parts)
@@ -560,10 +574,24 @@ def _github_status(ctx: Context) -> HandlerResponse:
 def _github_install(ctx: Context) -> HandlerResponse:
     """Kick off the GH App install flow. In dev (`GRAVEL_GH_DEV_STUB=1`)
     we bypass the CP and return a redirect straight at our own
-    callback so UI iteration doesn't need a deployed control plane."""
+    callback so UI iteration doesn't need a deployed control plane.
+
+    `install_state` is a one-time value, also set as a cookie. The control
+    plane keeps return_to's query string, so the callback can require a
+    match and refuse install links this browser didn't start."""
+    if not ctx.user:
+        return _json_response({"error": "unauthorized"}, 401)
     import os
 
-    callback = f"{ctx.request.scheme}://{ctx.request.headers.get('host', '')}{ctx.mount_path}/api/github/install/callback"
+    state = secrets.token_hex(32)
+    set_cookie = (
+        "set-cookie",
+        _install_state_cookie(state, https=_is_https(ctx.request), max_age=INSTALL_STATE_TTL_S),
+    )
+    callback = (
+        f"{ctx.request.scheme}://{ctx.request.headers.get('host', '')}{ctx.mount_path}"
+        f"/api/github/install/callback?install_state={state}"
+    )
     if os.environ.get("GRAVEL_GH_DEV_STUB") == "1":
         owner = os.environ.get("GRAVEL_GH_DEV_REPO_OWNER")
         name = os.environ.get("GRAVEL_GH_DEV_REPO_NAME")
@@ -574,7 +602,7 @@ def _github_install(ctx: Context) -> HandlerResponse:
                 },
                 500,
             )
-        return _json_response({"redirectUrl": f"{callback}?gh=installed"})
+        return _json_response({"redirectUrl": f"{callback}&gh=installed"}, headers=[set_cookie])
     cp = os.environ.get("GRAVEL_CONTROL_PLANE_URL") or "https://gravel.artanis.ai"
     start = cp.rstrip("/") + "/api/cli/github/install/start"
     from urllib.parse import quote
@@ -589,7 +617,7 @@ def _github_install(ctx: Context) -> HandlerResponse:
     if local:
         owner, name = local
         url += f"&expected_repo={quote(f'{owner}/{name}', safe='')}"
-    return _json_response({"redirectUrl": url})
+    return _json_response({"redirectUrl": url}, headers=[set_cookie])
 
 
 def _github_install_callback(ctx: Context) -> HandlerResponse:
@@ -603,6 +631,13 @@ def _github_install_callback(ctx: Context) -> HandlerResponse:
     repo_owner = (params.get("repo_owner") or [""])[0]
     repo_name = (params.get("repo_name") or [""])[0]
     if installation_id and install_secret and repo_owner and repo_name:
+        sent = (params.get("install_state") or [""])[0]
+        expected = ctx.request.cookies.get(INSTALL_STATE_COOKIE) or ""
+        if not sent or not hmac.compare_digest(sent.encode(), expected.encode()):
+            print("[gravel] ignored a GitHub install callback this browser did not start")
+            return HandlerResponse(
+                status=302, headers=[("location", f"{ctx.mount_path}/")], body=b""
+            )
         try:
             write_env_additions(
                 os.getcwd(),
@@ -626,7 +661,13 @@ def _github_install_callback(ctx: Context) -> HandlerResponse:
             print(f"[gravel] failed to write GH install env vars: {e}")
     return HandlerResponse(
         status=302,
-        headers=[("location", f"{ctx.mount_path}/?gh=installed")],
+        headers=[
+            ("location", f"{ctx.mount_path}/?gh=installed"),
+            (
+                "set-cookie",
+                _install_state_cookie("", https=_is_https(ctx.request), max_age=0),
+            ),
+        ],
         body=b"",
     )
 

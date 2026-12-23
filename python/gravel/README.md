@@ -9,6 +9,10 @@
 > **Changed in 0.10.5:** opening the dashboard on `localhost` now asks for a login too.
 > To skip it on a dev machine only, set `localhostIsAdmin: true` (TypeScript) or
 > `localhost_is_admin=True` (Python).
+>
+> The login attempt limit counts by the last `X-Forwarded-For` address, the one your
+> proxy adds. With no proxy in front of the app, a client can forge that header and
+> avoid the limit, so use a long random password.
 
 The Python SDK for [Gravel](https://gravel.artanis.ai).
 

@@ -226,6 +226,21 @@ def test_login_rate_limit_does_not_block_other_ips():
     assert r.status_code == 401, r.text
 
 
+def test_login_rate_limit_ignores_client_written_hops():
+    """The proxy appends the real address last; a new first hop on every
+    attempt must not open a new bucket."""
+    client, _ = _mk_app()
+    codes = [
+        client.post(
+            "/admin/ai/api/auth/login",
+            json={"password": "nope"},
+            headers={"x-forwarded-for": f"10.0.0.{i}, 203.0.113.7"},
+        ).status_code
+        for i in range(8)
+    ]
+    assert codes == [401] * 5 + [429] * 3
+
+
 # --- /api/auth/logout ----------------------------------------------------
 
 
@@ -351,7 +366,7 @@ def test_github_install_dev_stub_redirect(monkeypatch):
     assert res.status_code == 200, res.text
     url = res.json()["redirectUrl"]
     assert "/admin/ai/api/github/install/callback" in url
-    assert url.endswith("?gh=installed")
+    assert url.endswith("&gh=installed")
 
 
 def test_github_install_returns_cp_redirect_url():
@@ -375,8 +390,9 @@ def test_github_install_callback_writes_env_and_redirects(monkeypatch, tmp_path)
             "install_secret": "deadbeef",
             "repo_owner": "acme",
             "repo_name": "app",
+            "install_state": "st",
         },
-        headers={"cookie": cookie},
+        headers={"cookie": f"{cookie}; gravel_install_state=st"},
         follow_redirects=False,
     )
     assert res.status_code == 302, res.text
@@ -433,13 +449,83 @@ def test_github_install_callback_rejects_line_breaks(monkeypatch, tmp_path, line
             "install_secret": "s",
             "repo_owner": "o",
             "repo_name": f"n{line_break}INJECTED=1",
+            "install_state": "st",
         },
-        headers={"cookie": cookie},
+        headers={"cookie": f"{cookie}; gravel_install_state=st"},
         follow_redirects=False,
     )
     assert res.status_code == 302, res.text
     assert (tmp_path / ".env").read_text() == "KEEP=me\n"
     assert "GRAVEL_GH_INSTALL_ID" not in os.environ
+
+
+INSTALL_PARAMS = {
+    "installation_id": "666",
+    "install_secret": "evil",
+    "repo_owner": "attacker",
+    "repo_name": "repo",
+}
+
+
+@pytest.mark.parametrize(
+    ("param", "state_cookie"),
+    [(None, None), ("x", None), (None, "x"), ("x", "y"), ("", "")],
+)
+def test_github_install_callback_refuses_forged_link(monkeypatch, tmp_path, param, state_cookie):
+    """A logged-in admin opening someone else's callback link must not
+    get their GRAVEL_GH_* settings replaced."""
+    monkeypatch.chdir(tmp_path)
+    client, cookie = _mk_app()
+    client.cookies.clear()
+    params = dict(INSTALL_PARAMS)
+    if param is not None:
+        params["install_state"] = param
+    if state_cookie is not None:
+        cookie = f"{cookie.split(';')[0]}; gravel_install_state={state_cookie}"
+    res = client.get(
+        "/admin/ai/api/github/install/callback",
+        params=params,
+        headers={"cookie": cookie},
+        follow_redirects=False,
+    )
+    assert res.status_code == 302, res.text
+    assert res.headers["location"] == "/admin/ai/"
+    assert not (tmp_path / ".env.local").exists()
+    assert os.environ.get("GRAVEL_GH_INSTALL_ID") != "666"
+
+
+def test_github_install_state_round_trip(monkeypatch, tmp_path):
+    """Install, then the callback the control plane sends back: it keeps
+    return_to's query and adds its own params."""
+    from urllib.parse import parse_qs, urlsplit
+
+    monkeypatch.chdir(tmp_path)
+    client, _ = _mk_app()
+    res = client.get("/admin/ai/api/github/install")
+    assert res.status_code == 200, res.text
+    set_cookie = res.headers["set-cookie"]
+    assert "HttpOnly" in set_cookie and "SameSite=Lax" in set_cookie
+    return_to = parse_qs(urlsplit(res.json()["redirectUrl"]).query)["return_to"][0]
+    state = parse_qs(urlsplit(return_to).query)["install_state"][0]
+    params = {**INSTALL_PARAMS, "install_state": state, "gh": "installed"}
+    done = client.get(
+        "/admin/ai/api/github/install/callback", params=params, follow_redirects=False
+    )
+    assert done.headers["location"] == "/admin/ai/?gh=installed"
+    assert "GRAVEL_GH_INSTALL_ID=666" in (tmp_path / ".env.local").read_text()
+    # One-time: the same link does nothing the second time.
+    again = client.get(
+        "/admin/ai/api/github/install/callback", params=params, follow_redirects=False
+    )
+    assert again.headers["location"] == "/admin/ai/"
+
+
+def test_github_install_requires_login():
+    client, _ = _mk_app()
+    client.cookies.clear()
+    res = client.get("/admin/ai/api/github/install")
+    assert res.status_code == 401, res.text
+    assert "redirectUrl" not in res.text
 
 
 # --- /api/prompts (uses GRAVEL_REPO_ROOT) -------------------------------
