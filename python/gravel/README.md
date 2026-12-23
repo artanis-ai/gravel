@@ -1,8 +1,13 @@
 # artanis-gravel
 
+> **Deprecated.** Gravel is no longer maintained. 0.10.4 is the final release.
+> If you still run an earlier version, upgrade to 0.10.4: it fixes a security issue
+> where the dashboard's GitHub install callback could write to the host app's env file
+> (without a login in the Python package).
+
 The Python SDK for [Gravel](https://gravel.artanis.ai).
 
-**Status:** v0.9.x, live on PyPI.
+**Status:** deprecated, final release 0.10.4 on PyPI.
 
 ```bash
 uvx artanis-gravel init    # or `pipx run artanis-gravel init`

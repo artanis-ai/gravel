@@ -18,6 +18,7 @@ cheapest fake — the routes themselves are framework-agnostic
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -351,6 +352,46 @@ def test_github_install_callback_missing_params_redirects_anyway(monkeypatch, tm
         follow_redirects=False,
     )
     assert res.status_code == 302, res.text
+
+
+def test_github_install_callback_requires_login(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    client, _ = _mk_app()
+    client.cookies.clear()
+    res = client.get(
+        "/admin/ai/api/github/install/callback",
+        params={
+            "installation_id": "1",
+            "install_secret": "s",
+            "repo_owner": "o",
+            "repo_name": "n",
+        },
+        follow_redirects=False,
+    )
+    assert res.status_code == 401, res.text
+    assert not (tmp_path / ".env.local").exists()
+    assert "GRAVEL_GH_INSTALL_ID" not in os.environ
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r", "\r\n"])
+def test_github_install_callback_rejects_line_breaks(monkeypatch, tmp_path, line_break):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("KEEP=me\n")
+    client, cookie = _mk_app()
+    res = client.get(
+        "/admin/ai/api/github/install/callback",
+        params={
+            "installation_id": "1",
+            "install_secret": "s",
+            "repo_owner": "o",
+            "repo_name": f"n{line_break}INJECTED=1",
+        },
+        headers={"cookie": cookie},
+        follow_redirects=False,
+    )
+    assert res.status_code == 302, res.text
+    assert (tmp_path / ".env").read_text() == "KEEP=me\n"
+    assert "GRAVEL_GH_INSTALL_ID" not in os.environ
 
 
 # --- /api/prompts (uses GRAVEL_REPO_ROOT) -------------------------------

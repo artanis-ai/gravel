@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "artanis-gravel"
-version = "0.10.3"
+version = "0.10.4"
 description = "Embedded prompt management, tracing, and evals for AI engineering teams."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -17,7 +17,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 7 - Inactive",
 ]
 dependencies = [
     "sqlalchemy>=2.0",

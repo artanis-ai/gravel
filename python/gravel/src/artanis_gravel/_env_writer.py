@@ -31,7 +31,13 @@ def write_env_additions(
 
     Returns `{"file": ".env.local" | ".env"}` so callers can tell the
     user where the value landed. Mirrors the TS handler's return shape.
+
+    Raises `ValueError`, before touching the file, if a value contains a
+    line break: it would add extra variables to the env file.
     """
+    for k, v in vars.items():
+        if "\n" in v or "\r" in v:
+            raise ValueError(f"line break in value for {k}")
     root = Path(cwd)
     local_path = root / ".env.local"
     fallback = root / ".env"

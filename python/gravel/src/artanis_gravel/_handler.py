@@ -591,6 +591,8 @@ def _github_install(ctx: Context) -> HandlerResponse:
 
 
 def _github_install_callback(ctx: Context) -> HandlerResponse:
+    if not ctx.user:
+        return _json_response({"error": "unauthorized"}, 401)
     import os
 
     params = parse_qs(ctx.request.query_string, keep_blank_values=True)
