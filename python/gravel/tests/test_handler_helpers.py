@@ -232,6 +232,17 @@ def test_env_writer_preserves_other_lines(tmp_path: Path):
     assert "KEY=new" in body
 
 
+@pytest.mark.parametrize("overwrite", [False, True])
+@pytest.mark.parametrize("value", ["a\nB=1", "a\rB=1", "a\r\nB=1"])
+def test_env_writer_rejects_line_breaks(tmp_path: Path, value: str, overwrite: bool):
+    from artanis_gravel._env_writer import write_env_additions
+
+    (tmp_path / ".env.local").write_text("KEEP=me\n")
+    with pytest.raises(ValueError):
+        write_env_additions(tmp_path, {"OK": "1", "K": value}, overwrite=overwrite)
+    assert (tmp_path / ".env.local").read_text() == "KEEP=me\n"
+
+
 # -------------------- _prompts_submit --------------------
 
 

@@ -1,3 +1,9 @@
+> [!WARNING]
+> **Deprecated.** Gravel is no longer maintained. 0.10.4 is the final release.
+> If you still run an earlier version, upgrade to 0.10.4: it fixes a security issue
+> where the dashboard's GitHub install callback could write to the host app's env file
+> (without a login in the Python package).
+
 <p align="center">
   <a href="https://artanis.ai/gravel">
     <img src="https://artanis.ai/img/gravel-og.png" alt="Gravel" width="640">

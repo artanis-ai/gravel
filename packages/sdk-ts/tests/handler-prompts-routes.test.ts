@@ -262,6 +262,19 @@ describe('prompt routes', () => {
       expect(written).toContain('GRAVEL_GH_INSTALL_SECRET=sec_test')
     })
 
+    it.each(['%0A', '%0D', '%0D%0A'])('writes nothing when a param contains %s', async (br) => {
+      delete process.env.GRAVEL_GH_INSTALL_ID
+      const envPath = join(workdir, '.env.local')
+      await fs.writeFile(envPath, 'KEEP=me\n')
+      const r = await runRoute(
+        'GET',
+        `/api/github/install/callback?installation_id=1&install_secret=s&repo_owner=o&repo_name=n${br}INJECTED=1`,
+      )
+      expect(r.status).toBe(302)
+      expect(await fs.readFile(envPath, 'utf8')).toBe('KEEP=me\n')
+      expect(process.env.GRAVEL_GH_INSTALL_ID).toBeUndefined()
+    })
+
     it('still 302s back even if the CP omitted the install params (degrades gracefully)', async () => {
       // Reset so leakage from the previous test doesn't make this pass
       // for the wrong reason.

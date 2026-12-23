@@ -32,6 +32,11 @@ export async function writeEnvAdditions(
     overwrite?: boolean
   } = {},
 ): Promise<{ file: '.env.local' | '.env' }> {
+  // A line break in a value would add extra variables to the env file.
+  for (const [k, v] of Object.entries(vars)) {
+    if (/[\r\n]/.test(v)) throw new Error(`line break in value for ${k}`)
+  }
+
   // Prefer .env.local (Next convention) if present, else .env.
   const localPath = join(cwd, '.env.local')
   const fallback = join(cwd, '.env')
