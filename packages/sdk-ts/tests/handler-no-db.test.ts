@@ -33,6 +33,7 @@ function buildHandler() {
     config: {
       mountPath: '/admin/ai',
       auth: { defaultPassword: PASSWORD },
+      localhostIsAdmin: true,
     },
   })
 }
@@ -184,6 +185,7 @@ describe('handler with an UNREACHABLE database (bad URL in config)', () => {
         // no real Postgres listening.
         database: { url: 'postgres://user:pass@localhost:5432/test_app' },
         auth: { defaultPassword: PASSWORD },
+        localhostIsAdmin: true,
       },
     })
   }

@@ -78,15 +78,13 @@ export interface GravelConfig {
   /** Optional: hide branding (Enterprise tier). */
   hideArtanisBranding?: boolean
   /**
-   * When true (the default), requests whose browser-facing hostname is
-   * localhost / 127.0.0.0/8 / ::1 / *.localhost skip the auth gate and
-   * land in the dashboard as `role: 'admin'`. The dev experience is
-   * "open the URL, you're in"; production traffic still goes through
-   * `getUser` / `defaultPassword`.
+   * Default `false`. When `true`, requests whose Host (and
+   * X-Forwarded-Host, when present) is localhost / 127.0.0.0/8 / ::1 /
+   * *.localhost skip the auth gate and land in the dashboard as
+   * `role: 'admin'`.
    *
-   * Set to `false` for setups where localhost can mean a non-developer
-   * (multi-tenant dev hosts, shared sandboxes) — auth then falls
-   * through to the configured mode unconditionally.
+   * Both headers are chosen by the client, so only switch this on for a
+   * dev server nobody else can reach, never in production.
    */
   localhostIsAdmin?: boolean
   /** Optional: eval defaults. */
@@ -167,7 +165,7 @@ export function resolveConfig(config: GravelConfig): ResolvedGravelConfig {
     auth: config.auth,
     environments: config.environments ?? [DEFAULT_ENVIRONMENT],
     hideArtanisBranding: config.hideArtanisBranding ?? false,
-    localhostIsAdmin: config.localhostIsAdmin ?? true,
+    localhostIsAdmin: config.localhostIsAdmin ?? false,
     evals: {
       concurrency: {
         trace: config.evals?.concurrency?.trace ?? DEFAULT_CONCURRENCY.trace,

@@ -95,13 +95,14 @@ def _json_response(data: Any, status: int = 200, headers: list[tuple[str, str]] 
     return HandlerResponse(status=status, headers=h, body=json.dumps(data).encode("utf-8"))
 
 
-def _client_host(req: HandlerRequest) -> str:
-    fwd = req.headers.get("x-forwarded-host") or req.headers.get("host", "")
-    return fwd.split(":")[0]
-
-
 def _is_loopback(req: HandlerRequest) -> bool:
-    host = _client_host(req)
+    """True when Host, and X-Forwarded-Host if sent, are both loopback.
+    Both are client-controlled: a dev convenience, not an auth check."""
+    hosts = [h for h in (req.headers.get("x-forwarded-host"), req.headers.get("host")) if h]
+    return bool(hosts) and all(_is_loopback_host(h.split(":")[0]) for h in hosts)
+
+
+def _is_loopback_host(host: str) -> bool:
     if host in ("localhost", "127.0.0.1", "::1"):
         return True
     try:
@@ -177,11 +178,12 @@ class AuthedUser:
     first_name: str
 
 
-def _authed_user(req: HandlerRequest, password: str | None) -> AuthedUser | None:
-    """Resolve the current user. Loopback hostnames are auto-admin
-    so devs don't have to log in to view their own machine's traces
-    (matches the JS SDK's localhost-is-admin shortcut)."""
-    if _is_loopback(req):
+def _authed_user(
+    req: HandlerRequest, password: str | None, *, localhost_is_admin: bool = False
+) -> AuthedUser | None:
+    """Resolve the current user. With `localhost_is_admin` (off by
+    default, same as the JS SDK) loopback hostnames are auto-admin."""
+    if localhost_is_admin and _is_loopback(req):
         return AuthedUser(id="localhost", role="admin", first_name="Developer")
     if not password:
         return None
@@ -770,7 +772,9 @@ def dispatch_request(req: HandlerRequest, ctx: Context) -> HandlerResponse:
     """Single entry point every integration calls. `ctx` carries the
     config + engine + dashboard dist; we attach the request + user."""
     ctx.request = req
-    ctx.user = _authed_user(req, ctx.password)
+    ctx.user = _authed_user(
+        req, ctx.password, localhost_is_admin=ctx.config.localhost_is_admin
+    )
 
     # Normalise the path: strip a trailing slash on api routes so
     # /api/foo/ and /api/foo are equivalent (matches TS matchPath).

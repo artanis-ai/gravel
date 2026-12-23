@@ -65,6 +65,7 @@ describe('GET /api/migrations/status', () => {
       config: {
         mountPath: '/admin/ai',
         auth: { defaultPassword: 'irrelevant' },
+        localhostIsAdmin: true,
         database: { url: `file:${join(sandbox, 'gravel.db')}` },
       },
     })
@@ -105,6 +106,7 @@ describe('GET /api/migrations/status', () => {
       config: {
         mountPath: '/admin/ai',
         auth: { defaultPassword: 'irrelevant' },
+        localhostIsAdmin: true,
         // No database block — prompts-only install.
       },
     })
