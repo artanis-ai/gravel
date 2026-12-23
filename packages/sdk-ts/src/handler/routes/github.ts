@@ -19,8 +19,21 @@
  * dev — pairs with the same flag in `github/project-state.ts`.
  *
  */
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import {
+  INSTALL_STATE_COOKIE,
+  installStateCookieClearValue,
+  installStateCookieValue,
+} from '../cookies.js'
 import { json } from '../index.js'
 import type { RouteTable } from '../route-ctx.js'
+
+function sameState(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false
+  const x = Buffer.from(a)
+  const y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
+}
 
 export const githubRoutes: RouteTable = {
   'GET /api/github/status': async ({ authed }) => {
@@ -86,19 +99,23 @@ export const githubRoutes: RouteTable = {
     }
   },
   'GET /api/github/install': async ({ request, config }) => {
-    const requestUrl = new URL(request.url)
-    // Pin the install-initiating origin into the callback URL so the
-    // final post-install redirect lands on the SAME origin the user
-    // started on. Pre-v0.10.0 this drifted: GitHub / the CP could
-    // canonicalise the round-trip URL (localhost ↔ 127.0.0.1) and
-    // bounce the user to a different origin. localStorage is
-    // origin-scoped, so the drafts the user typed before the install
-    // looked gone (they were on the OLD origin). Olly hit this 2026-05-21.
     const callback = new URL(
       `${config.mountPath}/api/github/install/callback`,
       request.url,
     )
-    callback.searchParams.set('return_origin', requestUrl.origin)
+    // One-time value, also set as a cookie. The control plane keeps
+    // return_to's query string, so the callback can require a match and
+    // refuse install links this browser didn't start.
+    const state = randomBytes(32).toString('hex')
+    callback.searchParams.set('install_state', state)
+    const reply = (redirectUrl: string) =>
+      new Response(JSON.stringify({ redirectUrl }), {
+        status: 200,
+        headers: {
+          'content-type': 'application/json',
+          'set-cookie': installStateCookieValue(state, request.url),
+        },
+      })
     if (process.env.GRAVEL_GH_DEV_STUB === '1') {
       const owner = process.env.GRAVEL_GH_DEV_REPO_OWNER
       const name = process.env.GRAVEL_GH_DEV_REPO_NAME
@@ -109,7 +126,7 @@ export const githubRoutes: RouteTable = {
         )
       }
       callback.searchParams.set('gh', 'installed')
-      return json({ redirectUrl: callback.toString() })
+      return reply(callback.toString())
     }
     // Bounce to the CP's install/start so it can sign the state JWT
     // GitHub's install URL needs. No project_id — the CP is anonymous
@@ -126,15 +143,28 @@ export const githubRoutes: RouteTable = {
     if (localRepo) {
       start.searchParams.set('expected_repo', `${localRepo.owner}/${localRepo.name}`)
     }
-    return json({ redirectUrl: start.toString() })
+    return reply(start.toString())
   },
-  'GET /api/github/install/callback': async ({ request, config }) => {
+  'GET /api/github/install/callback': async ({ request, grRequest, config }) => {
     const url = new URL(request.url)
     const installationIdRaw = url.searchParams.get('installation_id')
     const installSecret = url.searchParams.get('install_secret')
     const repoOwner = url.searchParams.get('repo_owner')
     const repoName = url.searchParams.get('repo_name')
     if (installationIdRaw && installSecret && repoOwner && repoName) {
+      if (
+        !sameState(
+          url.searchParams.get('install_state'),
+          grRequest.cookies.get(INSTALL_STATE_COOKIE),
+        )
+      ) {
+        // eslint-disable-next-line no-console
+        console.error('[gravel] ignored a GitHub install callback this browser did not start')
+        return new Response(null, {
+          status: 302,
+          headers: { location: `${config.mountPath}/` },
+        })
+      }
       try {
         const { writeEnvAdditions } = await import('../env.js')
         await writeEnvAdditions(
@@ -162,16 +192,14 @@ export const githubRoutes: RouteTable = {
         console.error('[gravel] failed to write GH install env vars:', e)
       }
     }
-    // Redirect back to the install-initiating origin (see the
-    // `return_origin` set in /api/github/install). Falls back to a
-    // same-origin relative redirect when absent (older callbacks).
-    const returnOrigin = url.searchParams.get('return_origin')
-    const target = returnOrigin
-      ? `${returnOrigin}${config.mountPath}/?gh=installed`
-      : `${config.mountPath}/?gh=installed`
+    // Relative on purpose: always back to the origin the browser is on,
+    // never one named in the query string.
     return new Response(null, {
       status: 302,
-      headers: { location: target },
+      headers: {
+        location: `${config.mountPath}/?gh=installed`,
+        'set-cookie': installStateCookieClearValue(request.url),
+      },
     })
   },
 }

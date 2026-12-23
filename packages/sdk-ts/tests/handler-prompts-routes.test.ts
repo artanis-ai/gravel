@@ -50,7 +50,7 @@ async function writeManifest(prompts: unknown[]): Promise<void> {
 async function runRoute(
   method: string,
   path: string,
-  opts: { body?: unknown; authed?: { id: string; firstName: string; role: 'admin' | 'user' } | null } = {},
+  opts: { body?: unknown; authed?: { id: string; firstName: string; role: 'admin' | 'user' } | null; cookies?: Record<string, string> } = {},
 ): Promise<Response> {
   const { route } = await import('../src/handler/routes.js')
   const headers: Record<string, string> = {}
@@ -68,7 +68,7 @@ async function runRoute(
     url: request.url,
     method: request.method,
     headers: request.headers,
-    cookies: { get: () => undefined },
+    cookies: { get: (name: string) => opts.cookies?.[name] },
     raw: request,
   }
   const config = {
@@ -245,7 +245,8 @@ describe('prompt routes', () => {
     it('writes install env vars + 302s back to dashboard when CP returned them', async () => {
       const r = await runRoute(
         'GET',
-        '/api/github/install/callback?gh=installed&installation_id=99&install_secret=sec_test&repo_owner=acme&repo_name=app',
+        '/api/github/install/callback?gh=installed&installation_id=99&install_secret=sec_test&repo_owner=acme&repo_name=app&install_state=st',
+        { cookies: { gravel_install_state: 'st' } },
       )
       expect(r.status).toBe(302)
       expect(r.headers.get('location')).toContain('/admin/ai/?gh=installed')
@@ -268,12 +269,66 @@ describe('prompt routes', () => {
       await fs.writeFile(envPath, 'KEEP=me\n')
       const r = await runRoute(
         'GET',
-        `/api/github/install/callback?installation_id=1&install_secret=s&repo_owner=o&repo_name=n${br}INJECTED=1`,
+        `/api/github/install/callback?installation_id=1&install_secret=s&repo_owner=o&repo_name=n${br}INJECTED=1&install_state=st`,
+        { cookies: { gravel_install_state: 'st' } },
       )
       expect(r.status).toBe(302)
       expect(await fs.readFile(envPath, 'utf8')).toBe('KEEP=me\n')
       expect(process.env.GRAVEL_GH_INSTALL_ID).toBeUndefined()
     })
+
+    const forged =
+      '/api/github/install/callback?installation_id=666&install_secret=evil&repo_owner=attacker&repo_name=repo'
+
+    it.each([
+      ['no state at all', '', undefined],
+      ['state in the link only', '&install_state=x', undefined],
+      ['cookie only', '', 'x'],
+      ['mismatch', '&install_state=x', 'y'],
+      ['both empty', '&install_state=', ''],
+    ])('refuses a link this browser did not start: %s', async (_name, extra, cookie) => {
+      delete process.env.GRAVEL_GH_INSTALL_ID
+      const r = await runRoute('GET', forged + extra, {
+        cookies: cookie === undefined ? {} : { gravel_install_state: cookie },
+      })
+      expect(r.status).toBe(302)
+      expect(r.headers.get('location')).toBe('/admin/ai/')
+      expect(process.env.GRAVEL_GH_INSTALL_ID).toBeUndefined()
+      await expect(fs.readFile(join(workdir, '.env.local'), 'utf8')).rejects.toThrow()
+    })
+
+    it('accepts the state that /api/github/install handed out', async () => {
+      delete process.env.GRAVEL_GH_INSTALL_ID
+      const start = await runRoute('GET', '/api/github/install')
+      const setCookie = start.headers.get('set-cookie')!
+      expect(setCookie).toContain('HttpOnly')
+      expect(setCookie).toContain('SameSite=Lax')
+      const cookie = setCookie.split(';')[0]!.split('=')[1]!
+      const { redirectUrl } = (await start.json()) as { redirectUrl: string }
+      // The control plane keeps return_to's query and adds its own params.
+      const back = new URL(new URL(redirectUrl).searchParams.get('return_to')!)
+      back.searchParams.set('installation_id', '99')
+      back.searchParams.set('install_secret', 's')
+      back.searchParams.set('repo_owner', 'acme')
+      back.searchParams.set('repo_name', 'app')
+      const r = await runRoute('GET', `/api/github/install/callback${back.search}`, {
+        cookies: { gravel_install_state: cookie },
+      })
+      expect(r.headers.get('location')).toBe('/admin/ai/?gh=installed')
+      expect(r.headers.get('set-cookie')).toContain('Max-Age=0')
+      expect(process.env.GRAVEL_GH_INSTALL_ID).toBe('99')
+    })
+
+    it.each(['https://evil.example', '//evil.example'])(
+      'never redirects to return_origin=%s',
+      async (origin) => {
+        const r = await runRoute(
+          'GET',
+          `/api/github/install/callback?return_origin=${encodeURIComponent(origin)}`,
+        )
+        expect(r.headers.get('location')).toBe('/admin/ai/?gh=installed')
+      },
+    )
 
     it('still 302s back even if the CP omitted the install params (degrades gracefully)', async () => {
       // Reset so leakage from the previous test doesn't make this pass

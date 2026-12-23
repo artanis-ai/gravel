@@ -126,6 +126,22 @@ describe('dashboard flow: defaultPassword over a non-localhost host', () => {
     expect(extractSessionCookie(login.headers.get('set-cookie'))).toBeNull()
   })
 
+  it('login limit ignores the X-Forwarded-For hops the client wrote', async () => {
+    const handler = buildPasswordHandler()
+    const codes: number[] = []
+    for (let i = 0; i < 8; i++) {
+      const r = await send(handler, 'POST', '/admin/ai/api/auth/login', {
+        body: JSON.stringify({ password: 'nope' }),
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': `10.0.0.${i}, 203.0.113.7`,
+        },
+      })
+      codes.push(r.status)
+    }
+    expect(codes).toEqual([401, 401, 401, 401, 401, 429, 429, 429])
+  })
+
   it('logout clears the cookie + redirects to /login', async () => {
     const handler = buildPasswordHandler()
     const form = new URLSearchParams({ password: PASSWORD })
